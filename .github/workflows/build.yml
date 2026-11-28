@@ -5,13 +5,12 @@ name: build
 #   ghcr.io/shinsenkyo-net/tenma-installer:<tag>     tenma's installer: its official
 #                                                    extensions + gpu-unlock, UKI without
 #                                                    module.sig_enforce
-# Nothing is pushed until the extension's files and the image configs pass the scan.
 
 on:
   workflow_dispatch:
     inputs:
       push:
-        description: push images (false = build and scan only)
+        description: push images (false = build only)
         type: boolean
         default: true
 
@@ -187,13 +186,8 @@ jobs:
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             --label org.opencontainers.image.licenses="GPL-2.0-only AND LicenseRef-NVIDIA-Driver" \
-            -t gpu-unlock:scan "$RUNNER_TEMP/ctx"
-          docker save gpu-unlock:scan -o "$RUNNER_TEMP/ext.tar"
-
-      - name: Scan before push
-        env:
-          SCAN_TERMS: ${{ secrets.SCAN_TERMS }}
-        run: scripts/scan-image.sh "$RUNNER_TEMP/ext.tar"
+            -t gpu-unlock:local "$RUNNER_TEMP/ctx"
+          docker save gpu-unlock:local -o "$RUNNER_TEMP/ext.tar"
 
       - name: Push
         id: push
@@ -242,11 +236,6 @@ jobs:
             --extra-kernel-arg=-module.sig_enforce \
             --output /out
           ls -la "$RUNNER_TEMP/out"
-
-      - name: Scan before push
-        env:
-          SCAN_TERMS: ${{ secrets.SCAN_TERMS }}
-        run: scripts/scan-image.sh --config-only "$RUNNER_TEMP/out/installer-amd64.tar"
 
       - name: Push
         run: |

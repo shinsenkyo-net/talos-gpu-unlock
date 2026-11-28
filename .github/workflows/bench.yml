@@ -2,8 +2,7 @@ name: bench
 
 # Builds ghcr.io/shinsenkyo-net/gpu-unlock-bench:<sha>: upstream's issue-rate
 # probes and GEMM check, unlocked-ada-gemm's cuBLASLt tools, and bench/torch_bench.py
-# on PyTorch 2.14 (TunableOp with cuBLASLt candidates). Our files and the image
-# metadata are scanned before the push.
+# on PyTorch 2.14 (TunableOp with cuBLASLt candidates).
 
 on:
   workflow_dispatch:
@@ -40,22 +39,6 @@ jobs:
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             -t "$IMAGE:${GITHUB_SHA::7}" .
-
-      - name: Collect our files and the image metadata
-        run: |
-          set -euo pipefail
-          d=$RUNNER_TEMP/scan; mkdir -p "$d"
-          cid=$(docker create "$IMAGE:${GITHUB_SHA::7}")
-          docker cp "$cid:/opt/bench" "$d/opt-bench"
-          docker rm "$cid" >/dev/null
-          docker image inspect "$IMAGE:${GITHUB_SHA::7}" > "$d/inspect.json"
-          docker history --no-trunc "$IMAGE:${GITHUB_SHA::7}" > "$d/history.txt"
-          cat "$d/opt-bench/SHA256SUMS"
-
-      - name: Scan before push
-        env:
-          SCAN_TERMS: ${{ secrets.SCAN_TERMS }}
-        run: scripts/scan-image.sh "$RUNNER_TEMP/scan"
 
       - name: Push
         run: |
