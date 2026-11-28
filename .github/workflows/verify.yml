@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           mkdir inst && crane export "$INSTALLER" - | tar -x -C inst
           find inst -name '*.efi' -printf '%s\t%P\n'
-          cp "$(find inst -name vmlinuz.efi | head -1)" uki.efi; chmod u+rw uki.efi; uki=uki.efi
+          sudo cp "$(find inst -name vmlinuz.efi | head -1)" uki.efi; sudo chown "$USER" uki.efi; uki=uki.efi
           objcopy -O binary --only-section=.cmdline "$uki" cmdline.txt
           echo "--- cmdline"; tr '\0' '\n' < cmdline.txt; echo
           if grep -q 'module.sig_enforce' cmdline.txt; then echo "::error::module.sig_enforce still on the cmdline"; exit 1; fi
