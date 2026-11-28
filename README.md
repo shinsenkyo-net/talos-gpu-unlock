@@ -4,8 +4,23 @@ Build pipeline for running [gpu-unlock-ada](https://github.com/JustAResearcher/g
 on [Talos Linux](https://www.talos.dev/): the full-rate FP16/BF16/TF32/FP8 tensor
 unlock for the RTX 4090 (`10de:2684`), packaged as a Talos system extension.
 
-Status: step 1, caching the build inputs. The extension, installer and
-benchmark images follow.
+## Build
+
+[`build`](.github/workflows/build.yml) (run by hand) produces, for Talos v1.13.7 amd64:
+
+| Image | What it is |
+|---|---|
+| `ghcr.io/shinsenkyo-net/gpu-unlock:<ver>` | System extension: `gpu_unlock.ko` and the generated firmware under `/usr/lib/firmware/gpu-unlock/` |
+| `ghcr.io/shinsenkyo-net/tenma-installer:<tag>` | Installer with tenma's official extensions plus `gpu-unlock`; its UKI boots without `module.sig_enforce` |
+
+- Upstream is pinned as the submodule `upstream/gpu-unlock-ada`; `patches/` repins
+  `nvidia-utils` to Arch's archive (upstream PR #151).
+- The module is built by bldr inside Sidero's `pkgs` at the commit Talos v1.13.7
+  pins ([`pkg/gpu-unlock-pkg`](pkg/gpu-unlock-pkg/pkg.yaml), adapted from `drbd-pkg`),
+  so it is built against the exact Talos kernel. The build checks its vermagic and
+  modversion CRCs against Sidero's own `drbd` and `nvidia` modules.
+- Firmware comes from upstream's `make firmware`, followed by `make test-full`.
+- The module is inert unless loaded with `targets=`.
 
 ## Cached build inputs
 

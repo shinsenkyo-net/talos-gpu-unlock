@@ -1,0 +1,12 @@
+version: v1alpha1
+metadata:
+  name: gpu-unlock
+  version: "@VERSION@"
+  author: shinsenkyo-net
+  description: |
+    gpu-unlock-ada kernel module and generated firmware: full-rate FP16/BF16/TF32/FP8
+    tensor cores with FP32 accumulation on RTX 4090. Inert unless the module gets
+    targets=. Not signed with the Talos key: boot without module.sig_enforce.
+  compatibility:
+    talos:
+      version: ">= v1.13.7, < v1.14.0"

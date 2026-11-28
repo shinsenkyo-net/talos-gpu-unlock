@@ -1,0 +1,35 @@
+# bldr package, built inside siderolabs/pkgs at the commit Talos 1.13.7 pins
+# (PKGS v1.13.0-49-g91fe0a0), next to drbd-pkg, from which it is adapted.
+# kernel-build is the exact Talos kernel tree, so vermagic and modversions match
+# the running kernel. The module is signed with this build's throwaway key,
+# which the node does not trust: the tenma installer drops module.sig_enforce.
+name: gpu-unlock-pkg
+variant: scratch
+shell: /bin/bash
+dependencies:
+  - stage: base
+  - stage: kernel-build
+  - image: "{{ .LLVM_IMAGE }}:{{ .TOOLS_REV }}"
+steps:
+  - network: none
+    env:
+      ARCH: x86_64
+      LLVM: 1
+    prepare:
+      - |
+        cp -r /pkg/gpu_unlock ./gpu_unlock
+    build:
+      - |
+        make -j $(nproc) -C /src M=$(pwd)/gpu_unlock modules
+    install:
+      - |
+        rel=$(cat /src/include/config/kernel.release)
+        mkdir -p /rootfs/usr/lib/modules/${rel}/
+        cp /src/modules.order /src/modules.builtin /src/modules.builtin.modinfo /rootfs/usr/lib/modules/${rel}/
+        make -C /src M=$(pwd)/gpu_unlock modules_install INSTALL_MOD_PATH=/rootfs/usr INSTALL_MOD_DIR=extras INSTALL_MOD_STRIP=1 CONFIG_MODULE_SIG_ALL=y
+    test:
+      - |
+        test -n "$(find /rootfs/usr/lib/modules -name gpu_unlock.ko)"
+finalize:
+  - from: /rootfs
+    to: /

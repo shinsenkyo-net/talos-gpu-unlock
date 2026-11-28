@@ -1,0 +1,259 @@
+name: build
+
+# Builds, for Talos v1.13.7 on amd64:
+#   ghcr.io/shinsenkyo-net/gpu-unlock:<ver>          system extension (module + firmware)
+#   ghcr.io/shinsenkyo-net/tenma-installer:<tag>     tenma's installer: its official
+#                                                    extensions + gpu-unlock, UKI without
+#                                                    module.sig_enforce
+# Nothing is pushed until the extension's files and the image configs pass the scan.
+
+on:
+  workflow_dispatch:
+    inputs:
+      push:
+        description: push images (false = build and scan only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+env:
+  TALOS: v1.13.7
+  PKGS_REPO: shinsenkyo-net/sidero-pkgs
+  PKGS_REF: 91fe0a0dc065c93f0405eb60b4bbec19c7e96e12   # PKGS v1.13.0-49-g91fe0a0, pinned by Talos v1.13.7
+  INPUTS: ghcr.io/shinsenkyo-net/gpu-unlock-inputs:610.43.03
+  REGISTRY: ghcr.io/shinsenkyo-net
+  # tenma's schematic 06c72ace: official extensions, resolved by digest from
+  # ghcr.io/siderolabs/extensions:<TALOS>
+  TENMA_EXTENSIONS: >-
+    cloudflared drbd i915 intel-ucode mei
+    nonfree-kmod-nvidia-production nvidia-container-toolkit-production
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Pull and verify the cached inputs
+        run: |
+          oras pull "$INPUTS" -o "$RUNNER_TEMP/inputs"
+          scripts/inputs.sh verify inputs/610.43.03.json "$RUNNER_TEMP/inputs"
+
+      - name: Generate firmware (upstream make firmware, repinned)
+        working-directory: upstream/gpu-unlock-ada
+        run: |
+          git apply ../../patches/*.patch
+          make firmware INPUTS="$RUNNER_TEMP/inputs" ASSETS="$RUNNER_TEMP/assets"
+
+      - name: Host tests against the real assets
+        working-directory: upstream/gpu-unlock-ada
+        run: make test-full ASSETS="$RUNNER_TEMP/assets" NVIDIA_SOURCE="$RUNNER_TEMP/assets.src/NVIDIA-kernel-module-source-610.43.03"
+
+      - name: Install firmware and licences into the extension layout
+        working-directory: upstream/gpu-unlock-ada
+        run: |
+          make install-firmware ASSETS="$RUNNER_TEMP/assets" DESTDIR="$RUNNER_TEMP/rootfs" \
+            FWDIR=/usr/lib/firmware/gpu-unlock/610.43.03 LICENSEDIR=/usr/lib/firmware/gpu-unlock
+          find "$RUNNER_TEMP/rootfs" -type f -exec sha256sum {} + | sed "s#$RUNNER_TEMP/rootfs##"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: ${{ runner.temp }}/rootfs
+          retention-days: 7
+
+  module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.PKGS_REPO }}
+          ref: ${{ env.PKGS_REF }}
+          path: pkgs
+          persist-credentials: false
+
+      # The full Talos kernel build needs more disk than the runner has free.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          df -h /
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      - name: Add gpu-unlock-pkg to pkgs
+        run: |
+          cp -r pkg/gpu-unlock-pkg pkgs/gpu-unlock-pkg
+          cp -r upstream/gpu-unlock-ada/kernel/gpu_unlock pkgs/gpu-unlock-pkg/gpu_unlock
+          rm -f pkgs/gpu-unlock-pkg/gpu_unlock/dkms.conf
+
+      - name: Build the module against the Talos kernel (bldr kernel-build)
+        working-directory: pkgs
+        run: |
+          docker buildx build --file=Pkgfile --target=gpu-unlock-pkg \
+            --platform=linux/amd64 --provenance=false --sbom=false --progress=plain \
+            --output=type=local,dest="$RUNNER_TEMP/module" .
+          find "$RUNNER_TEMP/module" -type f | sed "s#$RUNNER_TEMP/module##"
+
+      - name: Check vermagic and modversions against Sidero's own modules
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          ko=$(find "$RUNNER_TEMP/module" -name gpu_unlock.ko)
+          ref=$RUNNER_TEMP/ref; mkdir -p "$ref"
+          crane export "ghcr.io/siderolabs/extensions:$TALOS" - | tar -xO image-digests > "$ref/digests"
+          for ext in drbd nonfree-kmod-nvidia-production; do
+            img=$(grep -E "^ghcr.io/siderolabs/$ext:" "$ref/digests" | head -1)
+            [ -n "$img" ] || { echo "::error::$ext not in extensions:$TALOS"; exit 1; }
+            echo "reference: $img"
+            mkdir -p "$ref/$ext"
+            crane export --platform linux/amd64 "$img" - | tar -x -C "$ref/$ext" --wildcards '*.ko'
+          done
+          mods=$(find "$ref" -name '*.ko')
+          [ -n "$mods" ] || { echo "::error::no reference modules found"; exit 1; }
+          mine_vm=$(/sbin/modinfo -F vermagic "$ko")
+          for k in $mods; do
+            theirs=$(/sbin/modinfo -F vermagic "$k")
+            [ "$mine_vm" = "$theirs" ] || { echo "::error::vermagic differs from $(basename "$k"): '$mine_vm' vs '$theirs'"; exit 1; }
+          done
+          echo "vermagic: $mine_vm (matches $(echo "$mods" | wc -l) reference modules)"
+          /sbin/modprobe --dump-modversions "$ko" | sort -k2 > "$RUNNER_TEMP/mine"
+          for k in $mods; do /sbin/modprobe --dump-modversions "$k"; done | sort -u -k2 > "$RUNNER_TEMP/theirs"
+          common=$(join -1 2 -2 2 "$RUNNER_TEMP/mine" "$RUNNER_TEMP/theirs" | wc -l)
+          bad=$(join -1 2 -2 2 "$RUNNER_TEMP/mine" "$RUNNER_TEMP/theirs" | awk '$2 != $3')
+          [ -z "$bad" ] || { echo "::error::modversion CRCs differ:"; echo "$bad"; exit 1; }
+          [ "$common" -ge 10 ] || { echo "::error::only $common symbols in common; comparison is meaningless"; exit 1; }
+          echo "modversions: $common shared symbols, all CRCs match"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: module
+          path: ${{ runner.temp }}/module
+          retention-days: 7
+
+  extension:
+    needs: [firmware, module]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      ref: ${{ steps.push.outputs.ref }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/parts
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      - name: Assemble the extension
+        id: meta
+        run: |
+          set -euo pipefail
+          up=$(cat upstream/gpu-unlock-ada/VERSION)-$(git -C upstream/gpu-unlock-ada rev-parse --short=7 HEAD)
+          version="$up-$TALOS-g${GITHUB_SHA::7}"
+          ctx=$RUNNER_TEMP/ctx
+          mkdir -p "$ctx/rootfs"
+          cp -a "$RUNNER_TEMP/parts/module/usr" "$ctx/rootfs/"
+          cp -a "$RUNNER_TEMP/parts/firmware/usr" "$ctx/rootfs/"
+          sed "s/@VERSION@/$version/" extension/manifest.yaml.in > "$ctx/manifest.yaml"
+          cp extension/Dockerfile "$ctx/"
+          find "$ctx" -type f | sed "s#$ctx##" | sort
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the image locally
+        run: |
+          docker build --platform linux/amd64 \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.licenses="GPL-2.0-only AND LicenseRef-NVIDIA-Driver" \
+            -t gpu-unlock:scan "$RUNNER_TEMP/ctx"
+          docker save gpu-unlock:scan -o "$RUNNER_TEMP/ext.tar"
+
+      - name: Scan before push
+        env:
+          SCAN_TERMS: ${{ secrets.SCAN_TERMS }}
+        run: scripts/scan-image.sh "$RUNNER_TEMP/ext.tar"
+
+      - name: Push
+        id: push
+        if: inputs.push
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
+          ref="$REGISTRY/gpu-unlock:${{ steps.meta.outputs.version }}"
+          crane push "$RUNNER_TEMP/ext.tar" "$ref"
+          echo "ref=$ref@$(crane digest "$ref")" >> "$GITHUB_OUTPUT"
+          echo "- extension: \`$ref@$(crane digest "$ref")\`" >> "$GITHUB_STEP_SUMMARY"
+
+  installer:
+    needs: extension
+    if: inputs.push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      - name: Resolve tenma's official extensions by digest
+        run: |
+          set -euo pipefail
+          crane export "ghcr.io/siderolabs/extensions:$TALOS" - | tar -xO image-digests > "$RUNNER_TEMP/digests"
+          : > "$RUNNER_TEMP/exts"
+          for e in $TENMA_EXTENSIONS; do
+            img=$(grep -E "^ghcr.io/siderolabs/$e:" "$RUNNER_TEMP/digests" | head -1)
+            [ -n "$img" ] || { echo "::error::$e not in extensions:$TALOS"; exit 1; }
+            echo "$img" | tee -a "$RUNNER_TEMP/exts"
+          done
+          echo "${{ needs.extension.outputs.ref }}" | tee -a "$RUNNER_TEMP/exts"
+
+      - name: Build the installer (imager)
+        run: |
+          set -euo pipefail
+          args=()
+          while read -r img; do args+=(--system-extension-image "$img"); done < "$RUNNER_TEMP/exts"
+          mkdir -p "$RUNNER_TEMP/out"
+          docker run --rm --privileged -v /dev:/dev --tmpfs /tmp:rw,exec,size=4g \
+            -v "$RUNNER_TEMP/out:/out" \
+            "ghcr.io/siderolabs/imager:$TALOS" \
+            installer --arch amd64 "${args[@]}" \
+            --extra-kernel-arg=-module.sig_enforce \
+            --output /out
+          ls -la "$RUNNER_TEMP/out"
+
+      - name: Scan before push
+        env:
+          SCAN_TERMS: ${{ secrets.SCAN_TERMS }}
+        run: scripts/scan-image.sh --config-only "$RUNNER_TEMP/out/installer-amd64.tar"
+
+      - name: Push
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
+          ref="$REGISTRY/tenma-installer:$TALOS-gu-${{ github.run_number }}-${GITHUB_SHA::7}"
+          crane push "$RUNNER_TEMP/out/installer-amd64.tar" "$ref"
+          echo "- installer: \`$ref@$(crane digest "$ref")\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "  extensions:" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/  - /' "$RUNNER_TEMP/exts" >> "$GITHUB_STEP_SUMMARY"
