@@ -1,0 +1,31 @@
+{
+  "name": "gpu-unlock-inputs",
+  "tag": "610.43.03",
+  "description": "Pinned NVIDIA 610.43.03 inputs for the gpu-unlock firmware build (JustAResearcher/gpu-unlock-ada `make firmware`)",
+  "files": [
+    {
+      "name": "NVIDIA-kernel-module-source-610.43.03.tar.xz",
+      "url": "https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-610.43.03.tar.xz",
+      "checksum_url": "https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-610.43.03.tar.xz.sha256sum",
+      "sha256": "7e118923c7a23edc36114d63273a46e3e04e9af98695a42203e7ac2dfe9fc1dc",
+      "license": "GPL-2.0 OR MIT"
+    },
+    {
+      "name": "nvidia-utils-610.43.03-1-x86_64.pkg.tar.zst",
+      "url": "https://archive.archlinux.org/packages/n/nvidia-utils/nvidia-utils-610.43.03-1-x86_64.pkg.tar.zst",
+      "sha256": "c3367ff68632ac7daf6ca50ef7cbdd1cb5d09f7fe0b26125b312c73e52a34cf4",
+      "license": "NVIDIA Driver License Agreement (usr/share/licenses/nvidia-utils/LICENSE)",
+      "note": "Upstream pinned the CachyOS x86_64_v3 build (sha256 e17e7c92...), which is gone; this is Arch's x86_64 build of the same release (upstream PR #151). The extracted files below match upstream's pins.",
+      "contains": [
+        {
+          "path": "usr/lib/firmware/nvidia/610.43.03/gsp_ga10x.bin",
+          "sha256": "572373620a37418f24dc16b5031c39338778c3257e48e8408de9a57291b24f3a"
+        },
+        {
+          "path": "usr/share/licenses/nvidia-utils/LICENSE",
+          "sha256": "c692fb14ad4f499c6aee1b9e144e6905148c420e6225b17cb2937366c1e507ad"
+        }
+      ]
+    }
+  ]
+}

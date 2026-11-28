@@ -1,0 +1,51 @@
+name: cache-inputs
+
+# Mirror the pinned NVIDIA build inputs (inputs/*.json) to
+# ghcr.io/shinsenkyo-net/gpu-unlock-inputs:<tag>, so builds never depend on
+# outside mirrors. "fill" pushes once and never overwrites; the weekly run
+# pulls the package back and re-verifies every hash.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: fill = push if absent, then verify; check = verify only
+        type: choice
+        options: [fill, check]
+        default: fill
+      manifest:
+        description: pin manifest
+        default: inputs/610.43.03.json
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cache-inputs
+  cancel-in-progress: false
+
+jobs:
+  cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | oras login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Cache and verify
+        env:
+          MODE: ${{ github.event_name == 'schedule' && 'check' || inputs.mode }}
+          MANIFEST: ${{ inputs.manifest || 'inputs/610.43.03.json' }}
+        run: scripts/inputs.sh "$MODE" "$MANIFEST"
