@@ -41,12 +41,20 @@ jobs:
             echo "$(sha256sum "$p" | cut -c1-16)  $f"
           done
 
+      - name: Compare with Sidero's drbd extension
+        run: |
+          set -euo pipefail
+          mkdir drbd && crane export "ghcr.io/siderolabs/drbd:9.3.3-v1.13.7" - | tar -x -C drbd
+          find drbd -type f -printf '%s\t%P\n' | sort -k2
+          echo "--- our modules.softdep / modules.weakdep"
+          cat -A ext/rootfs/usr/lib/modules/*/modules.softdep ext/rootfs/usr/lib/modules/*/modules.weakdep
+
       - name: Installer UKI cmdline and softdep
         run: |
           set -euo pipefail
           mkdir inst && crane export "$INSTALLER" - | tar -x -C inst
           find inst -name '*.efi' -printf '%s\t%P\n'
-          uki=$(find inst -name vmlinuz.efi | head -1)
+          cp "$(find inst -name vmlinuz.efi | head -1)" uki.efi; chmod u+rw uki.efi; uki=uki.efi
           objcopy -O binary --only-section=.cmdline "$uki" cmdline.txt
           echo "--- cmdline"; tr '\0' '\n' < cmdline.txt; echo
           if grep -q 'module.sig_enforce' cmdline.txt; then echo "::error::module.sig_enforce still on the cmdline"; exit 1; fi
