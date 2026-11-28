@@ -1,3 +1,6 @@
 [submodule "upstream/gpu-unlock-ada"]
 	path = upstream/gpu-unlock-ada
 	url = https://github.com/JustAResearcher/gpu-unlock-ada.git
+[submodule "upstream/unlocked-ada-gemm"]
+	path = upstream/unlocked-ada-gemm
+	url = https://github.com/Harry-Chen/unlocked-ada-gemm.git

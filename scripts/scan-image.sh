@@ -6,35 +6,43 @@
 # repository secret). The build runs this before every push.
 #
 #   scripts/scan-image.sh [--config-only] <image.tar>
+#   scripts/scan-image.sh <directory> ...
 #
 # --config-only scans manifests, configs, labels and history but not layer
 # contents (for the installer, whose only non-Sidero layer content is the
 # extension, which is scanned in full when it is built).
+# Directories are scanned as they are (for example the files a Dockerfile adds
+# plus `docker image inspect` / `docker history` output).
 set -euo pipefail
 
 config_only=0
 [ "${1:-}" = "--config-only" ] && { config_only=1; shift; }
-tar_in=${1:?usage: $0 [--config-only] <image.tar>}
+[ $# -ge 1 ] || { echo "usage: $0 [--config-only] <image.tar> | <directory> ..." >&2; exit 2; }
 [ -n "${SCAN_TERMS:-}" ] || { echo "scan: SCAN_TERMS is empty; refusing to pass an unscanned image" >&2; exit 1; }
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-mkdir "$work/img" "$work/fs"
-tar -xf "$tar_in" -C "$work/img"
 
-# Every JSON document in the tarball: index, manifests, image configs.
-find "$work/img" -type f -size -4M | while read -r f; do
-  head -c1 "$f" | grep -q '{' && cat "$f" && echo
-done > "$work/meta.txt"
+if [ -d "$1" ]; then
+  targets=("$@")
+else
+  mkdir "$work/img" "$work/fs"
+  tar -xf "$1" -C "$work/img"
 
-if [ $config_only = 0 ]; then
-  # Layers: plain files in OCI blobs/ or docker-save layer.tar, possibly gzipped.
-  find "$work/img" -type f -size +0 | while read -r f; do
-    tar -tf "$f" >/dev/null 2>&1 && tar -xf "$f" -C "$work/fs" 2>/dev/null || true
-  done
+  # Every JSON document in the tarball: index, manifests, image configs.
+  find "$work/img" -type f -size -4M | while read -r f; do
+    head -c1 "$f" | grep -q '{' && cat "$f" && echo
+  done > "$work/meta.txt"
+
+  if [ $config_only = 0 ]; then
+    # Layers: plain files in OCI blobs/ or docker-save layer.tar, possibly gzipped.
+    find "$work/img" -type f -size +0 | while read -r f; do
+      tar -tf "$f" >/dev/null 2>&1 && tar -xf "$f" -C "$work/fs" 2>/dev/null || true
+    done
+  fi
+
+  targets=("$work/meta.txt")
+  [ $config_only = 0 ] && targets+=("$work/fs")
 fi
-
-targets=("$work/meta.txt")
-[ $config_only = 0 ] && targets+=("$work/fs")
 
 fail=0
 while IFS= read -r t; do
