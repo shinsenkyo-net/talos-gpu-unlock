@@ -1,0 +1,67 @@
+name: verify
+
+# Checks a pushed installer and extension before they go near tenma: the UKI's
+# kernel cmdline, the extension's files and manifest, the module's metadata, and
+# the merged modules.softdep the imager warned about.
+
+on:
+  workflow_dispatch:
+    inputs:
+      installer:
+        description: installer image (by digest)
+        required: true
+      extension:
+        description: gpu-unlock extension image (by digest)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      INSTALLER: ${{ inputs.installer }}
+      EXTENSION: ${{ inputs.extension }}
+    steps:
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      - name: Extension files and manifest
+        run: |
+          set -euo pipefail
+          mkdir ext && crane export "$EXTENSION" - | tar -x -C ext
+          find ext -type f -printf '%s\t%P\n' | sort -k2
+          echo "--- manifest"; cat ext/manifest.yaml
+          ko=$(find ext -name gpu_unlock.ko)
+          echo "--- modinfo"; modinfo "$ko"
+          for f in gsp_ga10x.bin booter_load_ad102.bin v67-ad102-610.43.03-four-plm.bin gsp_boot_ad102.bin gsp_boot_desc_ad102.bin; do
+            p=ext/rootfs/usr/lib/firmware/gpu-unlock/610.43.03/$f
+            [ -s "$p" ] || { echo "::error::missing $f"; exit 1; }
+            echo "$(sha256sum "$p" | cut -c1-16)  $f"
+          done
+
+      - name: Installer UKI cmdline and softdep
+        run: |
+          set -euo pipefail
+          mkdir inst && crane export "$INSTALLER" - | tar -x -C inst
+          find inst -name '*.efi' -printf '%s\t%P\n'
+          uki=$(find inst -name vmlinuz.efi | head -1)
+          objcopy -O binary --only-section=.cmdline "$uki" cmdline.txt
+          echo "--- cmdline"; tr '\0' '\n' < cmdline.txt; echo
+          if grep -q 'module.sig_enforce' cmdline.txt; then echo "::error::module.sig_enforce still on the cmdline"; exit 1; fi
+          objcopy -O binary --only-section=.initrd "$uki" initrd.img
+          mkdir initrd && (cd initrd && xz -dc ../initrd.img | cpio -idm --quiet 2>/dev/null || true)
+          find initrd -maxdepth 3 | head -30
+          echo "--- squashfs / extension modules"
+          find initrd -name '*.sqsh' -o -name 'modules.softdep' | head
+
+      - name: Merged modules.softdep (from all extensions)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq squashfs-tools >/dev/null
+          for s in $(find initrd -name '*.sqsh'); do
+            mkdir -p sq/$(basename $s); sudo unsquashfs -q -f -d sq/$(basename $s) "$s" || true
+          done
+          sudo find sq inst -name modules.softdep -exec sh -c 'echo "--- $1"; cat -A "$1" | head -20' _ {} \;
+          sudo find sq -name 'gpu_unlock.ko*' -o -name 'nvidia.ko*' | head
