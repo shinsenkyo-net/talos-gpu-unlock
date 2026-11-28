@@ -51,3 +51,52 @@ index d638ed5..dbf9fac 100644
  GSP_SHA256 = "572373620a37418f24dc16b5031c39338778c3257e48e8408de9a57291b24f3a"
  PAYLOAD_SHA256 = "2a0aa1f86d0b6afff5214d641d87d46dc98ef06ed908ff05d0ddbad5ffb7e197"
  AD102_PAYLOAD_SHA256 = "44c36b2d6b3424e53e18f3e55db85c833655de071ce66ce42749588a4a7dc8cb"
+diff --git a/packaging/arch/PKGBUILD b/packaging/arch/PKGBUILD
+index c07e01c..020037b 100644
+--- a/packaging/arch/PKGBUILD
++++ b/packaging/arch/PKGBUILD
+@@ -7,7 +7,7 @@ pkgname=(gpu-unlock-dkms gpu-unlock-firmware)
+ pkgver=1.1.1
+ pkgrel=1
+ _nv=610.43.03
+-_utils=nvidia-utils-$_nv-1-x86_64_v3.pkg.tar.zst
++_utils=nvidia-utils-$_nv-1-x86_64.pkg.tar.zst
+ pkgdesc='RTX 4090 and experimental Ada tensor unlock before NVIDIA loads'
+ arch=('x86_64')
+ url='https://github.com/JustAResearcher/gpu-unlock-ada'
+@@ -16,11 +16,11 @@ makedepends=('git' 'python' 'zstd')
+ options=('!strip' '!debug')
+ source=("$pkgbase::git+file://${startdir%/packaging/arch}"
+         "https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-$_nv.tar.xz"
+-        "https://archive.cachyos.org/archive/cachyos-v3/$_utils")
++        "https://archive.archlinux.org/packages/n/nvidia-utils/$_utils")
+ noextract=("$_utils")
+ sha256sums=('SKIP'
+             '7e118923c7a23edc36114d63273a46e3e04e9af98695a42203e7ac2dfe9fc1dc'
+-            'e17e7c92eeffa178b0fe1f40eb17a47095f8fc3ce4a77bf115cf5bd5a4df86e9')
++            'c3367ff68632ac7daf6ca50ef7cbdd1cb5d09f7fe0b26125b312c73e52a34cf4')
+ 
+ prepare() {
+   cd $pkgbase
+diff --git a/packaging/rpm/gpu-unlock.spec b/packaging/rpm/gpu-unlock.spec
+index 8e42b08..d1801c3 100644
+--- a/packaging/rpm/gpu-unlock.spec
++++ b/packaging/rpm/gpu-unlock.spec
+@@ -9,7 +9,7 @@ License: GPL-2.0-only
+ BuildArch: noarch
+ Source0: gpu-unlock-%{version}.tar.xz
+ Source1: https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-%{nv}.tar.xz
+-Source2: https://archive.cachyos.org/archive/cachyos-v3/nvidia-utils-%{nv}-1-x86_64_v3.pkg.tar.zst
++Source2: https://archive.archlinux.org/packages/n/nvidia-utils/nvidia-utils-%{nv}-1-x86_64.pkg.tar.zst
+ # NVIDIA inputs stay out of the source RPM (it becomes a .nosrc.rpm).
+ NoSource: 1
+ NoSource: 2
+@@ -43,7 +43,7 @@ Firmware assets generated locally from verified upstream inputs.
+ %prep
+ sha256sum -c - <<EOF
+ 7e118923c7a23edc36114d63273a46e3e04e9af98695a42203e7ac2dfe9fc1dc  %{SOURCE1}
+-e17e7c92eeffa178b0fe1f40eb17a47095f8fc3ce4a77bf115cf5bd5a4df86e9  %{SOURCE2}
++c3367ff68632ac7daf6ca50ef7cbdd1cb5d09f7fe0b26125b312c73e52a34cf4  %{SOURCE2}
+ EOF
+ %autosetup
+ test "$(cat VERSION)" = "%{version}"
