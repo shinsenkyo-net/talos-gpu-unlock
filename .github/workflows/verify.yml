@@ -44,7 +44,7 @@ jobs:
       - name: Compare with Sidero's drbd extension
         run: |
           set -euo pipefail
-          mkdir drbd && crane export "ghcr.io/siderolabs/drbd:9.3.3-v1.13.7" - | tar -x -C drbd
+          mkdir drbd && crane export "ghcr.io/siderolabs/drbd:9.3.5-v1.13.13" - | tar -x -C drbd
           find drbd -type f -printf '%s\t%P\n' | sort -k2
           echo "--- our modules.softdep / modules.weakdep"
           cat -A ext/rootfs/usr/lib/modules/*/modules.softdep ext/rootfs/usr/lib/modules/*/modules.weakdep

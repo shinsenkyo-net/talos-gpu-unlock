@@ -9,4 +9,4 @@ metadata:
     targets=. Not signed with the Talos key: boot without module.sig_enforce.
   compatibility:
     talos:
-      version: ">= v1.13.7"
+      version: ">= v1.13.13"

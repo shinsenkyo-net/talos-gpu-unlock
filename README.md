@@ -6,7 +6,7 @@ unlock for the RTX 4090 (`10de:2684`), packaged as a Talos system extension.
 
 ## Build
 
-[`build`](.github/workflows/build.yml) (run by hand) produces, for Talos v1.13.7 amd64:
+[`build`](.github/workflows/build.yml) (run by hand) produces, for Talos v1.13.13 amd64:
 
 | Image | What it is |
 |---|---|
@@ -15,7 +15,7 @@ unlock for the RTX 4090 (`10de:2684`), packaged as a Talos system extension.
 
 - Upstream is pinned as the submodule `upstream/gpu-unlock-ada`; `patches/` repins
   `nvidia-utils` to Arch's archive (upstream PR #151).
-- The module is built by bldr inside Sidero's `pkgs` at the commit Talos v1.13.7
+- The module is built by bldr inside Sidero's `pkgs` at the commit Talos v1.13.13
   pins ([`pkg/gpu-unlock-pkg`](pkg/gpu-unlock-pkg/pkg.yaml), adapted from `drbd-pkg`),
   so it is built against the exact Talos kernel. The build checks its vermagic and
   modversion CRCs against Sidero's own `drbd` and `nvidia` modules.

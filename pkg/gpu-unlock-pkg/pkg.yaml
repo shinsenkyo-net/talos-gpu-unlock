@@ -1,5 +1,5 @@
-# bldr package, built inside siderolabs/pkgs at the commit Talos 1.13.7 pins
-# (PKGS v1.13.0-49-g91fe0a0), next to drbd-pkg, from which it is adapted.
+# bldr package, built inside siderolabs/pkgs at the commit Talos 1.13.13 pins
+# (PKGS v1.13.0-83-g6558de8), next to drbd-pkg, from which it is adapted.
 # kernel-build is the exact Talos kernel tree, so vermagic and modversions match
 # the running kernel. The module is signed with this build's throwaway key,
 # which the node does not trust: the tenma installer drops module.sig_enforce.
