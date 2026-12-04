@@ -34,10 +34,13 @@ env:
   INPUTS: ghcr.io/shinsenkyo-net/gpu-unlock-inputs:610.43.03
   REGISTRY: ghcr.io/shinsenkyo-net
   # tenma's schematic 06c72ace: official extensions, resolved by digest from
-  # ghcr.io/siderolabs/extensions:<TALOS>
+  # ghcr.io/siderolabs/extensions:<TALOS>. drbd is not among them: tenma runs
+  # shinsenkyo-net/talos-drbd's build (DRBD 9.3.5 + LINBIT a19a3b38) until a
+  # Talos release ships the fix; then put drbd back here and drop DRBD_EXTENSION.
   TENMA_EXTENSIONS: >-
-    cloudflared drbd i915 intel-ucode mei
+    cloudflared i915 intel-ucode mei
     nonfree-kmod-nvidia-production nvidia-container-toolkit-production
+  DRBD_EXTENSION: "ghcr.io/shinsenkyo-net/drbd@sha256:c6abf8468dd90d08cbc11631ee972c55cf338fd3fbf61744b34933dc4fbe2fee"  # talos-drbd build run 47412592637
 
 jobs:
   firmware:
@@ -231,6 +234,8 @@ jobs:
             [ -n "$img" ] || { echo "::error::$e not in extensions:$TALOS"; exit 1; }
             echo "$img" | tee -a "$RUNNER_TEMP/exts"
           done
+          case "$DRBD_EXTENSION" in *@sha256:*) ;; *) echo "::error::DRBD_EXTENSION must be pinned by digest"; exit 1;; esac
+          echo "$DRBD_EXTENSION" | tee -a "$RUNNER_TEMP/exts"
           echo "${{ needs.extension.outputs.ref }}" | tee -a "$RUNNER_TEMP/exts"
 
       - name: Build the installer (imager)

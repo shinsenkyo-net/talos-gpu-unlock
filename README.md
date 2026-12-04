@@ -11,7 +11,7 @@ unlock for the RTX 4090 (`10de:2684`), packaged as a Talos system extension.
 | Image | What it is |
 |---|---|
 | `ghcr.io/shinsenkyo-net/gpu-unlock:<ver>` | System extension: `gpu_unlock.ko` and the generated firmware under `/usr/lib/firmware/gpu-unlock/` |
-| `ghcr.io/shinsenkyo-net/tenma-installer:<tag>` | Installer with tenma's official extensions plus `gpu-unlock`; its UKI boots without `module.sig_enforce` |
+| `ghcr.io/shinsenkyo-net/tenma-installer:<tag>` | Installer with tenma's official extensions plus `gpu-unlock`, and DRBD from [talos-drbd](https://github.com/shinsenkyo-net/talos-drbd) (`DRBD_EXTENSION`) in place of `siderolabs/drbd` while that carries an unreleased fix; its UKI boots without `module.sig_enforce` |
 
 - Upstream is pinned as the submodule `upstream/gpu-unlock-ada`; `patches/` repins
   `nvidia-utils` to Arch's archive (upstream PR #151).
